@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Branch load optimizer</title>
+<meta name="claude:search" content="An AI branch service load and customer experience optimizer for bank branches. A manager picks a branch and date to see forecast footfall, a wait-time heatmap by service and hour, plain-language explanations, and recommended actions such as staff moves, digital nudges, appointment slots and redirection, which they can approve. Dark navy dashboard with a colour-coded heatmap, KPI tiles, week strip, network table and feedback analysis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#121d45;--bg3:#1a2757;--line:#2a3a75;--ink:#eef1fb;--mute:#a9b3d6;--blue:#3b4fd8;--cyan:#4fc1c6;--yel:#f7e463;--red:#e8452c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0}
+h2{font-size:clamp(22px,3vw,30px);font-weight:800;margin-bottom:6px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+section{padding:34px 0;border-top:1px solid var(--line)}
+.sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg3);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:700}button:hover{border-color:var(--cyan)}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.scroll{overflow-x:auto}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:26px 0 20px}
+.top{display:flex;flex-wrap:wrap;gap:14px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,5vw,50px);font-weight:800;line-height:1.05}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.ctl label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.chk{display:flex!important;align-items:center;gap:8px;min-height:44px;font-size:15px!important;color:var(--ink)!important}
+.chk input{min-height:auto;width:20px;height:20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:22px}
+.k{background:var(--bg2);border-radius:12px;padding:14px 16px}
+.k b{display:block;font:800 clamp(26px,3.4vw,36px)/1.1 "Red Hat Display",sans-serif}
+.k span{font-size:14px;color:var(--mute)}
+.k i{font-style:normal;font-size:14px;font-weight:700}
+.good{color:var(--cyan)}.bad{color:#ff8a73}
+</style>
+<header class="wrap">
+  <div class="top">
+    <div>
+      <h1>Branch load optimizer</h1>
+      <p class="sub" style="margin:6px 0 0">Forecast tomorrow's rush, see why it happens, and approve the fix before customers queue.</p>
+    </div>
+    <div class="ctl">
+      <label>Branch<select id="br"></select></label>
+      <label>Date<input type="date" id="dt"></label>
+      <label>Cashiers on leave<select id="lv"><option>0</option><option selected>1</option><option>2</option></select></label>
+      <label class="chk"><input type="checkbox" id="fest"> Festival / event week</label>
+      <button id="demo">Salary-day demo</button>
+    </div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <p class="note" id="closed" style="margin-top:10px"></p>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.tog{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tog button[aria-pressed=true]{background:var(--blue);border-color:var(--blue)}
+.hm{display:grid;grid-template-columns:150px repeat(8,minmax(44px,1fr));gap:3px;min-width:560px}
+.hm div{padding:10px 4px;text-align:center;border-radius:5px;font-weight:700;font-size:15px}
+.hm .h{background:none;color:var(--mute);font-weight:500;font-size:13px;padding:4px}
+.hm .s{text-align:left;background:none;font-weight:500;font-size:14px;display:flex;align-items:center;padding-left:0}
+.leg{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--mute)}
+.leg span{flex:1;max-width:320px;height:10px;border-radius:5px;background:linear-gradient(90deg,#3b4fd8,#4fc1c6 27%,#f7e463 50%,#e8452c)}
+.why{background:var(--bg2);border-radius:12px;padding:18px}
+.why h3{font-size:20px;margin-bottom:10px}
+.drv{display:grid;gap:8px;margin:12px 0}
+.drv div{display:grid;grid-template-columns:minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:15px}
+.bar{height:8px;border-radius:4px;background:var(--bg3);overflow:hidden;grid-column:1/-1}
+.bar i{display:block;height:100%;background:var(--yel)}
+.alert{border-left:4px solid var(--red);background:#2a1530;padding:10px 12px;border-radius:6px;margin-top:8px;font-size:15px}
+</style>
+<section class="wrap" style="border-top:0;padding-top:10px">
+  <div class="main">
+    <div>
+      <h2 id="hmTitle">Predicted wait by service and hour</h2>
+      <p class="sub">Minutes a customer waits before reaching a counter. Forecast footfall run through a queue model using the counters on duty.</p>
+      <div class="tog"><button id="vBase" aria-pressed="true">Forecast</button><button id="vAfter" aria-pressed="false">With approved actions</button></div>
+      <div class="scroll"><div class="hm" id="hm"></div></div>
+      <div class="leg">0 min<span></span>30+ min</div>
+    </div>
+    <div class="why" id="why"></div>
+  </div>
+</section>
+
+<style>
+.recs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.rec{background:var(--bg2);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;border:2px solid transparent}
+.rec.on{border-color:var(--cyan)}
+.rec .tag{font-size:13px;color:var(--yel);font-weight:700}
+.rec h3{font-size:19px}
+.rec p{margin:0;font-size:15px;color:var(--mute)}
+.imp{font:800 22px "Red Hat Display",sans-serif}
+.rec button{margin-top:auto}
+.rec.on button{background:var(--cyan);color:#0b1433;border-color:var(--cyan)}
+.empty{background:var(--bg2);border-radius:12px;padding:18px;color:var(--mute)}
+</style>
+<section class="wrap">
+  <h2>Recommended actions</h2>
+  <p class="sub">Ranked in order. Each impact assumes the actions above it are approved. Approving one updates the plan, notifies staff, and queues customer messages.</p>
+  <div class="tog"><button id="all">Approve all</button><button id="none">Clear approvals</button><button id="copy">Copy plan</button></div>
+  <div class="recs" id="recs"></div>
+</section>
+
+<style>
+.wk{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+@media(max-width:600px){.wk{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.wk button{display:grid;gap:4px;text-align:left;padding:10px;min-height:120px;align-content:end}
+.wk button[aria-pressed=true]{border-color:var(--yel);border-width:2px}
+.wk .col{height:60px;display:flex;align-items:end}.wk .col i{display:block;width:100%;border-radius:4px 4px 0 0}
+.wk small{color:var(--mute);font-size:13px;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500;font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="wrap two">
+  <div>
+    <h2>Next six working days</h2>
+    <p class="sub">Bar height is forecast footfall. Colour is the worst wait of the day. Pick a day to plan it.</p>
+    <div class="wk" id="wk"></div>
+  </div>
+  <div>
+    <h2>Branch network</h2>
+    <p class="sub">The same date across nearby branches, used for redirection.</p>
+    <div class="scroll"><table id="net"></table></div>
+  </div>
+</section>
+
+<style>
+.tp{display:grid;gap:10px}
+.tp div{display:grid;grid-template-columns:150px minmax(0,1fr) 90px;gap:10px;align-items:center;font-size:15px}
+.tp .b{height:14px;border-radius:7px;background:var(--bg3);overflow:hidden;display:flex}
+.tp .b i{display:block;height:100%}
+.cm{display:grid;gap:8px;margin-top:16px}
+.cm p{margin:0;background:var(--bg2);padding:10px 12px;border-radius:8px;font-size:15px}
+.cm small{color:var(--mute)}
+.log{display:grid;gap:6px;max-height:330px;overflow:auto}
+.log p{margin:0;background:var(--bg2);border-radius:8px;padding:9px 12px;font-size:15px}
+.log time{color:var(--cyan);font-weight:700;margin-right:8px}
+</style>
+<section class="wrap two">
+  <div>
+    <h2 id="fbTitle">What customers are saying</h2>
+    <p class="sub">Feedback comments sorted into topics, each marked positive or negative.</p>
+    <div class="tp" id="tp"></div>
+    <div class="cm" id="cm"></div>
+  </div>
+  <div>
+    <h2>Workflow log</h2>
+    <p class="sub">What the system did after each approval.</p>
+    <div class="log" id="log"><p class="note">No actions approved yet.</p></div>
+  </div>
+</section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.steps div{background:var(--bg2);border-radius:12px;padding:16px}
+.steps b{display:block;font:700 18px "Red Hat Display",sans-serif;margin-bottom:6px;color:var(--yel)}
+.steps p{margin:0;font-size:15px;color:var(--mute)}
+details{margin-top:18px;background:var(--bg2);border-radius:12px;padding:14px 16px}
+summary{cursor:pointer;font-weight:700}
+footer{padding:24px 0 40px;color:var(--mute);font-size:13px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--cyan);color:#0b1433;font-weight:700;padding:12px 18px;border-radius:10px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:92vw}
+.toast.show{opacity:1}
+</style>
+<section class="wrap">
+  <h2>How it works</h2>
+  <p class="sub">Five steps from raw branch data to an approved plan.</p>
+  <div class="steps">
+    <div><b>Data</b><p>Visit logs, token queues, rosters, appointments and feedback. Customer IDs are removed and timestamps cleaned before modelling.</p></div>
+    <div><b>Forecast</b><p>Hourly arrivals for each service, built from weekday, salary-day, event and hour-of-day patterns plus branch size.</p></div>
+    <div><b>Queue model</b><p>An Erlang C queue model turns arrivals, service time and counters into an expected wait, so every "what if" can be tested.</p></div>
+    <div><b>Recommend</b><p>Moves staff to where they're needed, nudges simple requests to digital channels, books complex requests into appointment slots and redirects customers to nearby branches.</p></div>
+    <div><b>Explain and act</b><p>Every alert lists its drivers in plain language. One approval notifies staff and queues customer messages.</p></div>
+  </div>
+  <details><summary>Model assumptions</summary>
+    <p class="note" style="font-size:15px">Average service times: cash 4 min, passbook 2, loans 18, account opening 12, forex/NRI 10. Generalist staff can cover cash, passbook and account opening. Loan officers can also cover the forex/NRI desk. Specialists can move to generalist counters, but not the other way round. 50% of nudged customers are assumed to switch to digital. When a counter is overloaded, the wait keeps rising with the excess demand. It is shown as 60+ min and capped at 90 min. All data shown is synthetic, generated for this demo with fixed seeds so results repeat.</p>
+  </details>
+</section>
+<footer class="wrap">Sample data: branches, footfall, rosters and feedback are synthetic and generated for demonstration. In production this would connect to the token system, HR roster and the bank's CRM.</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const H=[9,10,11,12,13,14,15,16];
+const HL=h=>(h>12?h-12:h)+(h>=12?'pm':'am');
+const PROF=[.7,1.15,1.5,1.35,1,.9,1.05,.75];
+const S=[
+ {id:'cash',n:'Cash & deposits',t:4,base:120,dg:.3,gen:1},
+ {id:'pass',n:'Passbook & balance',t:2,base:60,dg:.7,gen:1},
+ {id:'loan',n:'Loans',t:18,base:14,dg:0,gen:0},
+ {id:'acct',n:'Account opening & KYC',t:12,base:22,dg:.2,gen:1},
+ {id:'nri',n:'Forex & NRI',t:10,base:9,dg:0,gen:0}];
+const SN=Object.fromEntries(S.map(s=>[s.id,s]));
+const B=[
+ {id:'bz',n:'Benz Circle',size:1.35,c:{cash:3,pass:2,loan:2,acct:2,nri:1},near:['gp','pt'],km:{gp:3.1,pt:2.4}},
+ {id:'gp',n:'Governorpet',size:1,c:{cash:3,pass:1,loan:1,acct:2,nri:1},near:['bz','gd'],km:{bz:3.1,gd:4.2}},
+ {id:'pt',n:'Patamata',size:.85,c:{cash:2,pass:1,loan:2,acct:1,nri:1},near:['bz','gd'],km:{bz:2.4,gd:3.5}},
+ {id:'gd',n:'Gunadala',size:.7,c:{cash:2,pass:1,loan:1,acct:1,nri:1},near:['pt','gp'],km:{pt:3.5,gp:4.2}}];
+const BN=Object.fromEntries(B.map(b=>[b.id,b]));
+const DOW=[0,1.3,1,.95,.95,1.1,1.2];
+const DOWN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const HOL=['01-26','08-15','10-02','12-25'];
+const $=id=>document.getElementById(id);
+
+function rng(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19}return()=>{h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return((h^=h>>>16)>>>0)/4294967296}}
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const fd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const closed=d=>d.getDay()===0||HOL.includes(fd(d).slice(5));
+
+function factors(d,fest){
+  const day=d.getDate(),sal=day<=5,me=day>=28;
+  return{dow:DOW[d.getDay()],sal,me,fest};
+}
+function baseline(bid,ds,leave,fest){
+  const b=BN[bid],d=pd(ds),f=factors(d,fest),lam={},c={};
+  for(const s of S){
+    let m=b.size*f.dow;
+    if(f.sal&&s.id==='cash')m*=1.6;
+    if(f.sal&&s.id==='pass')m*=1.4;
+    if(f.me&&s.id==='loan')m*=1.25;
+    if(fest&&(s.id==='cash'||s.id==='nri'))m*=1.25;
+    const r=rng(bid+ds+s.id);
+    lam[s.id]=H.map((h,i)=>s.base/8*PROF[i]*m*(.92+r()*.16));
+    let cc=b.c[s.id];if(s.id==='cash')cc=Math.max(1,cc-leave);
+    c[s.id]=H.map(()=>cc);
+  }
+  return{lam,c};
+}
+const clone=o=>JSON.parse(JSON.stringify(o));
+function erlang(l,t,c){
+  if(l<=0)return 0;if(c<=0)return 60;
+  const mu=60/t,a=l/mu,rho=a/c;
+  if(rho>.95){const w95=erlang(.95*c*mu,t,c);return Math.min(90,w95+150*(rho-.95))}
+  let sum=0,term=1;for(let k=0;k<c;k++){if(k>0)term*=a/k;sum+=term}
+  const last=term*a/c,pc=last*(c/(c-a)),pw=pc/(sum+pc);
+  return Math.min(90,pw/(c*mu-l)*60);
+}
+function waits(st){const w={};for(const s of S)w[s.id]=H.map((h,i)=>erlang(st.lam[s.id][i],s.t,st.c[s.id][i]));return w}
+function kpi(st){
+  const w=waits(st);let tot=0,ww=0,pk=0,pkS='',pkH=0,over=0,work=0,cap=0;
+  for(const s of S)H.forEach((h,i)=>{const l=st.lam[s.id][i];tot+=l;ww+=l*w[s.id][i];if(w[s.id][i]>pk){pk=w[s.id][i];pkS=s.id;pkH=i}if(w[s.id][i]>15)over+=l;work+=l*s.t/60;cap+=st.c[s.id][i]});
+  return{tot,avg:ww/tot,pk,pkS,pkH,over,util:work/cap,w};
+}
+
+function buildRecs(bid,ds,leave,fest){
+  const st0=baseline(bid,ds,leave,fest),recs=[];let st=clone(st0);
+  // 1 staff rebalance
+  const moves={};
+  H.forEach((h,i)=>{
+    for(let g=0;g<4;g++){
+      const w=Object.fromEntries(S.map(s=>[s.id,erlang(st.lam[s.id][i],s.t,st.c[s.id][i])]));
+      const tgt=S.filter(s=>(s.gen||s.id==='nri')&&w[s.id]>10).sort((a,b)=>w[b.id]-w[a.id])[0];if(!tgt)break;
+      let best=null;
+      for(const s of S){if(s.id===tgt.id||st.c[s.id][i]<=1)continue;if(s.gen===1&&!tgt.gen)continue;
+        const nw=erlang(st.lam[s.id][i],s.t,st.c[s.id][i]-1);if(nw>10)continue;
+        if(!best||nw<best.nw)best={s:s.id,nw}}
+      if(!best)break;
+      st.c[best.s][i]--;st.c[tgt.id][i]++;
+      const k=best.s+'>'+tgt.id;(moves[k]=moves[k]||[]).push(i);
+    }
+  });
+  for(const k in moves){
+    const[f,t]=k.split('>'),hs=[...new Set(moves[k])].sort((a,b)=>a-b);
+    const runs=[];hs.forEach(i=>{const r=runs[runs.length-1];if(r&&r[1]===i-1)r[1]=i;else runs.push([i,i])});
+    for(const[a,z]of runs){
+      const n=Math.max(...hs.filter(i=>i>=a&&i<=z).map(i=>moves[k].filter(x=>x===i).length));
+      recs.push({type:'staff',tag:'Staff move',title:`Move ${n} from ${SN[f].n} to ${SN[t].n}`,when:`${HL(H[a])}–${HL(H[z]+1)}`,svc:t,hours:[a,z],
+        why:`${SN[f].n} has spare capacity then, while ${SN[t].n} is the bottleneck.`,
+        apply:s=>{for(let i=a;i<=z;i++){const m=moves[k].filter(x=>x===i).length;s.c[f][i]-=m;s.c[t][i]+=m}}});
+    }
+  }
+  // reset st to sequential application for impact calc
+  const steps=[];
+  const impact=(r,s)=>{const w0=waits(s);const s2=clone(s);r.apply(s2);const w1=waits(s2);
+    const svcs=r.svcs||[r.svc];let b=0,a=0;for(const sv of svcs)for(let i=r.hours[0];i<=r.hours[1];i++){b=Math.max(b,w0[sv][i]);a=Math.max(a,w1[sv][i])}
+    r.before=b;r.after=a;return s2};
+  st=clone(st0);for(const r of recs)st=impact(r,st);
+  // 2 digital nudge
+  {const w=waits(st),hrs=H.map((h,i)=>i).filter(i=>w.cash[i]>8||w.pass[i]>8);
+   if(hrs.length){const a=hrs[0],z=hrs[hrs.length-1];let nudged=0;for(let i=a;i<=z;i++)nudged+=st.lam.cash[i]*SN.cash.dg+st.lam.pass[i]*SN.pass.dg;
+    const r={type:'digital',tag:'Digital nudge',title:'Send passbook and balance requests to the app',when:`${HL(H[a])}–${HL(H[z]+1)}`,svcs:['cash','pass'],hours:[a,z],
+      why:`About ${Math.round(nudged)} expected visitors come for tasks the app or a kiosk can do. An SMS and app push offers them the digital route. Assumes half switch.`,
+      nudged:Math.round(nudged),
+      apply:s=>{for(let i=a;i<=z;i++){s.lam.cash[i]*=1-SN.cash.dg*.5;s.lam.pass[i]*=1-SN.pass.dg*.5}}};
+    st=impact(r,st);recs.push(r)}}
+  // 3 appointment smoothing
+  {const w=waits(st);for(const sv of['loan','nri']){const hrs=H.map((h,i)=>i).filter(i=>w[sv][i]>15);if(!hrs.length)continue;
+    const a=hrs[0],z=hrs[hrs.length-1],mu=60/SN[sv].t,slack=[4,5,6,7].filter(i=>(i<a||i>z)&&w[sv][i]<8);
+    if(!slack.length)continue;
+    let moved=0;const r={type:'appt',tag:'Appointment slots',title:`Book ${SN[sv].n.toLowerCase()} walk-ins into afternoon slots`,when:`${HL(H[a])}–${HL(H[z]+1)} → ${slack.map(i=>HL(H[i])).join(', ')}`,svc:sv,hours:[a,z],
+      why:`${SN[sv].n} requests are complex and high-value. Offering a fixed slot protects the experience and flattens the peak.`,
+      apply:s=>{const hr=slack.map(i=>Math.max(0,.7*s.c[sv][i]*mu-s.lam[sv][i])),cap=hr.reduce((x,y)=>x+y,0);let want=0;for(let i=a;i<=z;i++)want+=s.lam[sv][i]*.4;const m=Math.min(want,cap);if(m<=0)return;const f=m/want;for(let i=a;i<=z;i++)s.lam[sv][i]-=s.lam[sv][i]*.4*f;slack.forEach((i,j)=>s.lam[sv][i]+=m*hr[j]/cap)}};
+    st=impact(r,st);recs.push(r)}}
+  // 4 redirection
+  {const w=waits(st),b=BN[bid];for(const sv of['cash','acct']){const hrs=H.map((h,i)=>i).filter(i=>w[sv][i]>15);if(!hrs.length)continue;
+    const a=hrs[0],z=hrs[hrs.length-1];
+    const opts=b.near.map(nb=>{const k=kpi(baseline(nb,ds,0,fest));return{nb,pk:Math.max(...k.w[sv].slice(a,z+1))}}).sort((x,y)=>x.pk-y.pk);
+    const o=opts[0];if(o.pk>12)continue;
+    const r={type:'redirect',tag:'Redirect',title:`Point ${SN[sv].n.toLowerCase()} walk-ins to ${BN[o.nb].n}`,when:`${HL(H[a])}–${HL(H[z]+1)}`,svc:sv,hours:[a,z],
+      why:`${BN[o.nb].n} is ${b.km[o.nb]} km away, and its ${SN[sv].n.toLowerCase()} wait then is about ${Math.round(o.pk)} min. A token-screen message and SMS suggest it to 25% of walk-ins.`,
+      apply:s=>{for(let i=a;i<=z;i++)s.lam[sv][i]*=.75}};
+    st=impact(r,st);recs.push(r)}}
+  return{st0,recs:recs.filter(r=>r.before-r.after>=1||r.type==='appt')};
+}
+
+const state={view:'base',approved:new Set(),log:[]};
+let cur=null;
+function heat(w){const st=[[0,[59,79,216]],[8,[79,193,198]],[15,[247,228,99]],[30,[232,69,44]]];
+  if(w>=30)return'rgb(232,69,44)';let i=0;while(w>st[i+1][0])i++;const[a,ca]=st[i],[b,cb]=st[i+1],t=(w-a)/(b-a);
+  return`rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*t)).join(',')})`}
+const txt=w=>w>=8&&w<30?'#0b1433':'#fff';
+const fw=w=>w>=60?'60+':Math.round(w);
+
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2600)}
+
+function render(){
+  const bid=$('br').value,ds=$('dt').value,lv=+$('lv').value,fest=$('fest').checked,d=pd(ds);
+  if(closed(d)){$('closed').textContent=`${BN[bid].n} is closed on ${DOWN[d.getDay()]} ${ds}. Pick a working day.`;
+    ['kpis','hm','why','recs'].forEach(i=>$(i).innerHTML='');renderWeek();renderNet();renderFb();return}
+  $('closed').textContent='';
+  cur=buildRecs(bid,ds,lv,fest);
+  const after=clone(cur.st0);cur.recs.forEach((r,i)=>{if(state.approved.has(i))r.apply(after)});
+  const k0=kpi(cur.st0),k1=kpi(after),has=state.approved.size>0;
+  const card=(lab,v0,v1,fmt,low=true)=>{const d=v1-v0,better=low?d<0:d>0;
+    return`<div class="k"><span>${lab}</span><b>${fmt(has?v1:v0)}</b>${has&&Math.abs(d)>.5?`<i class="${better?'good':'bad'}">${better?'▼':'▲'} from ${fmt(v0)}</i>`:'<i class="note">forecast</i>'}</div>`};
+  $('kpis').innerHTML=
+    `<div class="k"><span>Expected customers</span><b>${Math.round(k0.tot)}</b><i class="note">${DOWN[d.getDay()]} ${d.getDate()} ${d.toLocaleString('en',{month:'short'})}</i></div>`+
+    card('Average wait',k0.avg,k1.avg,v=>v.toFixed(1)+' min')+
+    card('Longest wait',k0.pk,k1.pk,v=>fw(v)+' min')+
+    card('Customers waiting 15+ min',k0.over,k1.over,v=>Math.round(v))+
+    card('Staff utilisation',k0.util,k1.util,v=>Math.round(v*100)+'%',false);
+  const st=state.view==='base'?cur.st0:after,w=waits(st);
+  $('vBase').setAttribute('aria-pressed',state.view==='base');$('vAfter').setAttribute('aria-pressed',state.view!=='base');
+  $('hmTitle').textContent=state.view==='base'?'Predicted wait by service and hour':'Wait after approved actions';
+  $('hm').innerHTML='<div class="h"></div>'+H.map(h=>`<div class="h">${HL(h)}</div>`).join('')+
+    S.map(s=>`<div class="s">${s.n}</div>`+H.map((h,i)=>{const v=w[s.id][i];return`<div style="background:${heat(v)};color:${txt(v)}" title="${s.n} ${HL(h)}: ${Math.round(st.lam[s.id][i])} arrivals, ${st.c[s.id][i]} counters">${fw(v)}</div>`}).join('')).join('');
+  renderWhy(bid,d,lv,fest,k0);
+  $('recs').innerHTML=cur.recs.length?cur.recs.map((r,i)=>`<div class="rec ${state.approved.has(i)?'on':''}"><span class="tag">${i+1}. ${r.tag} · ${r.when}</span><h3>${r.title}</h3><p>${r.why}</p>
+    <div class="imp">${fw(r.before)} → ${fw(r.after)} min <span class="note" style="font-weight:500">peak wait</span></div>
+    <button data-i="${i}">${state.approved.has(i)?'Approved ✓':'Approve'}</button></div>`).join(''):
+    '<div class="empty">No action needed. All services stay under 10 minutes with the current roster.</div>';
+  renderWeek();renderNet();renderFb();
+}
+function renderWhy(bid,d,lv,fest,k){
+  const f=factors(d,fest),dr=[];
+  if(f.dow!==1)dr.push([`${DOWN[d.getDay()]} pattern`,(f.dow-1)*100]);
+  if(f.sal)dr.push(['Salary day: cash and passbook rush',60]);
+  if(f.me)dr.push(['Month-end loan enquiries',25]);
+  if(fest)dr.push(['Festival / event week',25]);
+  if(lv)dr.push([`${lv} cashier${lv>1?'s':''} on leave (${BN[bid].c.cash} → ${Math.max(1,BN[bid].c.cash-lv)} counters)`,lv/BN[bid].c.cash*100]);
+  dr.push(['Late-morning peak (11am–1pm)',50]);
+  const mx=Math.max(...dr.map(x=>Math.abs(x[1])));
+  const alerts=[];for(const s of S){const hs=H.map((h,i)=>i).filter(i=>k.w[s.id][i]>15);if(hs.length)alerts.push(`<div class="alert"><b>${s.n}</b>: wait reaches ${fw(Math.max(...hs.map(i=>k.w[s.id][i])))} min between ${HL(H[hs[0]])} and ${HL(H[hs[hs.length-1]]+1)}.</div>`)}
+  const pk=SN[k.pkS];
+  $('why').innerHTML=`<h3>Why it gets busy</h3>
+   <p style="margin:0">${k.pk>15?`The longest wait is <b>${fw(k.pk)} min</b> at <b>${pk.n.toLowerCase()}</b> around ${HL(H[k.pkH])}.`:'A manageable day: no counter goes past 15 minutes.'} ${k.pk>15?`Main drivers: ${dr.filter(x=>x[1]>0).slice(0,3).map(x=>x[0].toLowerCase()).join(', ')}.`:''}</p>
+   <div class="drv">${dr.map(([n,v])=>`<div><span>${n}</span><b style="text-align:right">${v>0?'+':''}${Math.round(v)}%</b><span class="bar"><i style="width:${Math.abs(v)/mx*100}%;background:${v>0?'var(--yel)':'var(--cyan)'}"></i></span></div>`).join('')}</div>
+   ${alerts.join('')||'<p class="note">No bottleneck alerts.</p>'}`;
+}
+function renderWeek(){
+  const bid=$('br').value,lv=+$('lv').value,fest=$('fest').checked;let d=pd($('dt').value);const days=[];
+  let back=new Date(d);
+  while(days.length<6){if(!closed(d))days.push(fd(d));d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1)}
+  const ks=days.map(ds=>({ds,k:kpi(baseline(bid,ds,lv,fest))})),mx=Math.max(...ks.map(x=>x.k.tot));
+  $('wk').innerHTML=ks.map(({ds,k})=>{const dd=pd(ds);return`<button data-d="${ds}" aria-pressed="${ds===$('dt').value}"><span class="col"><i style="height:${k.tot/mx*100}%;background:${heat(k.pk)}"></i></span><span>${DOWN[dd.getDay()]} ${dd.getDate()}</span><small>${Math.round(k.tot)} visits · ${fw(k.pk)} min</small></button>`}).join('');
+}
+function renderNet(){
+  const ds=$('dt').value,fest=$('fest').checked,bid=$('br').value,lv=+$('lv').value;
+  if(closed(pd(ds))){$('net').innerHTML='';return}
+  $('net').innerHTML='<tr><th>Branch</th><th>Visits</th><th>Longest wait</th><th>Busiest service</th></tr>'+B.map(b=>{const k=kpi(baseline(b.id,ds,b.id===bid?lv:0,fest));
+    return`<tr${b.id===bid?' style="background:var(--bg2)"':''}><td><span class="dot" style="background:${heat(k.pk)}"></span>${b.n}</td><td>${Math.round(k.tot)}</td><td>${fw(k.pk)} min</td><td>${SN[k.pkS].n}</td></tr>`}).join('');
+}
+const FB=["Waited almost an hour at the cash counter, only two counters open","Queue for passbook update was very long, the machine was not working","Loan officer was very helpful and explained everything","Staff were polite but the token system was slow","Came for a balance check, could have done it in the app","KYC documents process was confusing, had to come again","Quick service today, done in ten minutes","Nobody at the forex desk for twenty minutes","Rude response at the enquiry desk","Smooth account opening, staff were helpful","Long queue on salary day, needs more counters","App kept failing so I had to visit the branch","Loan desk crowded, waited long without an appointment","Good experience, fast cash deposit","Form filling took too long, no guidance","Very slow service in the afternoon"];
+const TOP=[['Waiting time',/wait|queue|slow|long|nobody|counters/i],['Staff behaviour',/staff|rude|polite|helpful|officer/i],['Loan & forex desk',/loan|forex/i],['Digital & app',/app|machine|online|token/i],['Process & KYC',/kyc|form|document|process/i]];
+const NEG=/waited|long|slow|nobody|rude|confusing|again|failing|not working|crowded|too long|no guidance/i;
+function renderFb(){
+  const bid=$('br').value,r=rng('fb'+bid),cm=[];for(let i=0;i<48;i++){let j=Math.floor(r()*FB.length);if(bid==='bz'&&r()<.3)j=[0,10,12][Math.floor(r()*3)];cm.push(FB[j])}
+  const rows=TOP.map(([n,re])=>{const m=cm.filter(c=>re.test(c)),neg=m.filter(c=>NEG.test(c)).length;return{n,c:m.length,neg}}).sort((a,b)=>b.c-a.c);
+  const mx=Math.max(...rows.map(x=>x.c));
+  $('fbTitle').textContent=`What customers say at ${BN[bid].n}`;
+  $('tp').innerHTML=rows.map(x=>`<div><span>${x.n}</span><span class="b" style="width:${x.c/mx*100}%"><i style="width:${x.neg/x.c*100}%;background:var(--red)"></i><i style="flex:1;background:var(--cyan)"></i></span><span class="note">${x.c} · ${Math.round(x.neg/x.c*100)}% neg</span></div>`).join('')+
+   `<p class="note" style="margin:4px 0 0">${cm.length} sample comments. Red shows the negative share. Top issue: <b style="color:var(--ink)">${rows[0].n.toLowerCase()}</b>.</p>`;
+  $('cm').innerHTML=[...new Set(cm)].slice(0,4).map(c=>`<p>“${c}” <small>· ${NEG.test(c)?'negative':'positive'}</small></p>`).join('');
+}
+function logAdd(r){
+  const t=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}),b=BN[$('br').value].n,ds=$('dt').value;
+  const msg={staff:`${b}, ${ds}: roster updated. ${r.title} (${r.when}). Shift notice sent to the affected staff and the branch supervisor.`,
+    digital:`${b}, ${ds}: SMS and app push queued for about ${r.nudged} customers with passbook and balance needs (${r.when}).`,
+    appt:`${b}, ${ds}: appointment slots opened (${r.when}). Walk-ins get a slot link at the token kiosk.`,
+    redirect:`${b}, ${ds}: token screen and SMS now suggest the nearby branch (${r.when}). That branch manager was notified.`}[r.type];
+  state.log.unshift(`<p><time>${t}</time>${msg}</p>`);$('log').innerHTML=state.log.join('');
+}
+
+B.forEach(b=>$('br').insertAdjacentHTML('beforeend',`<option value="${b.id}">${b.n}</option>`));
+let t=new Date();while(closed(t))t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1);
+$('dt').value=fd(t);
+const reset=()=>{state.approved.clear();state.view='base';render()};
+['br','dt','lv','fest'].forEach(i=>$(i).addEventListener('change',reset));
+$('demo').addEventListener('click',()=>{const n=new Date();let d=new Date(n.getFullYear(),n.getMonth()+1,1);while(closed(d))d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1);$('dt').value=fd(d);$('br').value='bz';$('lv').value='1';reset();toast('Loaded salary day at Benz Circle with 1 cashier on leave')});
+$('vBase').addEventListener('click',()=>{state.view='base';render()});
+$('vAfter').addEventListener('click',()=>{state.view='after';render()});
+$('recs').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const i=+b.dataset.i;
+  if(state.approved.has(i)){state.approved.delete(i);toast('Approval withdrawn')}else{state.approved.add(i);logAdd(cur.recs[i]);toast('Approved: '+cur.recs[i].title)}
+  state.view='after';render()});
+$('all').addEventListener('click',()=>{if(!cur)return;cur.recs.forEach((r,i)=>{if(!state.approved.has(i)){state.approved.add(i);logAdd(r)}});state.view='after';render();toast('All actions approved')});
+$('none').addEventListener('click',reset);
+$('wk').addEventListener('click',e=>{const b=e.target.closest('button[data-d]');if(!b)return;$('dt').value=b.dataset.d;reset()});
+$('copy').addEventListener('click',async()=>{if(!cur)return;const txt=`Branch plan: ${BN[$('br').value].n}, ${$('dt').value}\n`+cur.recs.map((r,i)=>`${i+1}. [${state.approved.has(i)?'APPROVED':'pending'}] ${r.title} (${r.when}). Peak wait ${fw(r.before)} → ${fw(r.after)} min`).join('\n');
+  try{await navigator.clipboard.writeText(txt);toast('Plan copied')}catch(err){toast('Copy not allowed here')}});
+render();
+}
+</script>
+</body>
+</html>
